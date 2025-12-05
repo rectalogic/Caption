@@ -1,3 +1,5 @@
+Vibe coded using Gemini-cli
+
 # Caption App
 
 A SwiftUI iOS application for live audio transcription using NVIDIA Parakeet via the FluidAudio SDK.
