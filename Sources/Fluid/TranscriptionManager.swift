@@ -1,6 +1,8 @@
 import Foundation
 import AVFoundation
 import FluidAudio
+import SwiftUI
+import Combine
 
 class TranscriptionManager: ObservableObject {
     @Published var transcriptText: String = ""
