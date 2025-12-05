@@ -65,7 +65,7 @@ struct ContentView: View {
             .padding(.bottom)
             .disabled(!transcriptionManager.isReady)
         }
-        .onReceive(audioManager.audioStream) { buffer in
+        .onReceive(audioManager.audioStream.receive(on: DispatchQueue.main)) { buffer in
             transcriptionManager.process(buffer: buffer)
         }
     }

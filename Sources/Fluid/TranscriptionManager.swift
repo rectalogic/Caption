@@ -8,6 +8,9 @@ class TranscriptionManager: ObservableObject {
     @Published var transcriptText: String = ""
     @Published var isReady: Bool = false
     
+    // Thread-safe internal ready state
+    private var isModelReady: Bool = false
+    
     private var asrManager: AsrManager?
     
     // Audio Accumulation
@@ -31,7 +34,11 @@ class TranscriptionManager: ObservableObject {
             let manager = AsrManager(config: .default)
             try await manager.initialize(models: models)
             self.asrManager = manager
-            DispatchQueue.main.async {
+            
+            // Update internal state first
+            self.isModelReady = true
+            
+            await MainActor.run {
                 self.isReady = true
             }
             print("FluidAudio initialized")
@@ -41,7 +48,7 @@ class TranscriptionManager: ObservableObject {
     }
     
     func process(buffer: AVAudioPCMBuffer) {
-        guard isReady else { return }
+        guard isModelReady else { return }
         
         // Convert to 16k Mono
         guard let convertedBuffer = convertTo16k(buffer: buffer) else { return }
@@ -69,7 +76,7 @@ class TranscriptionManager: ObservableObject {
         do {
             let result = try await manager.transcribe(samples)
             if !result.text.isEmpty {
-                DispatchQueue.main.async {
+                await MainActor.run {
                     self.transcriptText += result.text + " "
                 }
             }
