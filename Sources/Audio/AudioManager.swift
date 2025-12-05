@@ -26,7 +26,7 @@ class AudioManager: ObservableObject {
         do {
             let session = AVAudioSession.sharedInstance()
             // default to playAndRecord
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
             try session.setActive(true)
         } catch {
             print("Failed to setup audio session: \(error)")

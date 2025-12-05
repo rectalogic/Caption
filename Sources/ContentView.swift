@@ -65,8 +65,8 @@ struct ContentView: View {
             .padding(.bottom)
             .disabled(!transcriptionManager.isReady)
         }
-        .onReceive(audioManager.audioStream.receive(on: DispatchQueue.main)) { buffer in
-            transcriptionManager.process(buffer: buffer)
+        .onAppear {
+            transcriptionManager.startProcessing(stream: audioManager.audioStream.eraseToAnyPublisher())
         }
     }
 }

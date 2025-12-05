@@ -4,12 +4,6 @@ import FluidAudio
 import SwiftUI
 import Combine
 
-import Foundation
-import AVFoundation
-import FluidAudio
-import SwiftUI
-import Combine
-
 class TranscriptionManager: ObservableObject {
     @Published var transcriptText: String = ""
     @Published var isReady: Bool = false
@@ -19,15 +13,31 @@ class TranscriptionManager: ObservableObject {
     
     private var streamingManager: StreamingAsrManager?
     
+    // Audio Queue
+    private var audioContinuation: AsyncStream<AVAudioPCMBuffer>.Continuation?
+    private var cancellables = Set<AnyCancellable>()
+    
     init() {
+        // Setup audio buffering stream
+        let audioStream = AsyncStream<AVAudioPCMBuffer> { continuation in
+            self.audioContinuation = continuation
+        }
+        
         Task {
-            await setupModels()
+            await setupModels(audioStream: audioStream)
         }
     }
     
-    func setupModels() async {
+    func startProcessing(stream: AnyPublisher<AVAudioPCMBuffer, Never>) {
+        stream.sink { [weak self] buffer in
+            self?.process(buffer: buffer)
+        }
+        .store(in: &cancellables)
+    }
+    
+    func setupModels(audioStream: AsyncStream<AVAudioPCMBuffer>) async {
         do {
-            // Use the streaming configuration preset
+            // Use the standard streaming configuration
             let config = StreamingAsrConfig.streaming
             let manager = StreamingAsrManager(config: config)
             
@@ -39,6 +49,11 @@ class TranscriptionManager: ObservableObject {
             // Start listening for updates
             Task {
                 await monitorUpdates(manager: manager)
+            }
+            
+            // Start processing audio queue
+            Task {
+                await consumeAudio(stream: audioStream, manager: manager)
             }
             
             // Update internal state
@@ -53,12 +68,20 @@ class TranscriptionManager: ObservableObject {
         }
     }
     
+    private func consumeAudio(stream: AsyncStream<AVAudioPCMBuffer>, manager: StreamingAsrManager) async {
+        for await buffer in stream {
+            await manager.streamAudio(buffer)
+        }
+    }
+    
     private func monitorUpdates(manager: StreamingAsrManager) async {
-        for await _ in await manager.transcriptionUpdates {
-            // We ignore the specific update payload and pull the full state
-            // to ensure we display the complete transcript correctly.
+        for await update in await manager.transcriptionUpdates {
+            // Use the update payload immediately for responsiveness.
+            // update.text is the current text segment (usually volatile).
+            // We combine it with the confirmed transcript.
+            
             let confirmed = await manager.confirmedTranscript
-            let volatile = await manager.volatileTranscript
+            let volatile = update.text
             
             let fullText = [confirmed, volatile]
                 .filter { !$0.isEmpty }
@@ -71,22 +94,10 @@ class TranscriptionManager: ObservableObject {
     }
     
     func process(buffer: AVAudioPCMBuffer) {
-        guard isModelReady, let manager = streamingManager else { return }
+        guard isModelReady else { return }
         
-        // StreamingAsrManager handles conversion internally, so we pass the buffer directly.
-        // Note: The manager is an actor, so this call is async.
-        // However, `process` is called from a high-frequency audio callback.
-        // Creating a Task for every buffer might be heavy, but `streamAudio` is non-async in the source code provided?
-        // "public func streamAudio(_ buffer: AVAudioPCMBuffer) { inputBuilder.yield(buffer) }"
-        // It is NOT async. It yields to an AsyncStream continuation.
-        // BUT, `StreamingAsrManager` is an actor.
-        // Calling a non-async method on an actor from outside requires `await`.
-        
-        // Wait, if it's an actor, ALL external calls are async/await.
-        // So `streamAudio` will require `await`.
-        
-        Task {
-            await manager.streamAudio(buffer)
-        }
+        // Efficiently yield buffer to the processing loop.
+        // This is non-blocking and avoids spawning Tasks per buffer.
+        audioContinuation?.yield(buffer)
     }
 }
